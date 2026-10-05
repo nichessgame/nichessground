@@ -15,6 +15,9 @@ export type AnimFadings = Map<cg.Key, cg.Piece>;
 export interface AnimPlan {
   anims: AnimVectors;
   fadings: AnimFadings;
+  // pieces before the animated change; pieces that stay on their square keep
+  // showing these points until the animation ends
+  previous: cg.Pieces;
 }
 
 export interface AnimCurrent {
@@ -89,6 +92,7 @@ function computePlan(prevPieces: cg.Pieces, current: State): AnimPlan {
   return {
     anims: anims,
     fadings: fadings,
+    previous: prevPieces,
   };
 }
 

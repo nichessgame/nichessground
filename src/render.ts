@@ -1,5 +1,5 @@
 import { State } from './state.js';
-import { key2pos, createEl, posToTranslate as posToTranslateFromBounds, translate } from './util.js';
+import { key2pos, createEl, posToTranslate as posToTranslateFromBounds, translate, samePiece } from './util.js';
 import { whitePov } from './board.js';
 import { AnimCurrent, AnimVectors, AnimVector, AnimFadings } from './anim.js';
 import { DragCurrent } from './drag.js';
@@ -18,6 +18,7 @@ export function render(s: State): void {
     curAnim: AnimCurrent | undefined = s.animation.current,
     anims: AnimVectors = curAnim ? curAnim.plan.anims : new Map(),
     fadings: AnimFadings = curAnim ? curAnim.plan.fadings : new Map(),
+    previousPieces: cg.Pieces = curAnim ? curAnim.plan.previous : new Map(),
     curDrag: DragCurrent | undefined = s.draggable.current,
     squares: cg.SquareClasses = computeSquareClasses(s),
     samePieces: Set<cg.Key> = new Set(),
@@ -43,7 +44,6 @@ export function render(s: State): void {
     k = el.cgKey;
     if (isPieceNode(el)) {
       pieceAtKey = pieces.get(k);
-      updatePieceText(el, pieceAtKey, s.healthAndAbilityPointsText);
       anim = anims.get(k);
       fading = fadings.get(k);
       elPieceName = el.cgPiece;
@@ -74,19 +74,31 @@ export function render(s: State): void {
           translate(el, posToTranslate(key2pos(k), asWhite));
           if (s.addPieceZIndex) el.style.zIndex = posZIndex(key2pos(k), asWhite);
         }
-        // same piece: flag as same
+        // same piece: flag as same. Until the animation ends, a piece that
+        // stays on its square shows its points from before the change, so
+        // damage appears when the moving piece arrives.
         if (elPieceName === pieceNameOf(pieceAtKey) && (!fading || !el.cgFading)) {
           samePieces.add(k);
+          const previous = previousPieces.get(k);
+          const shown = !anim && previous && samePiece(previous, pieceAtKey) ? previous : pieceAtKey;
+          updatePieceText(el, shown, s.healthAndAbilityPointsText);
         }
-        // different piece: flag as moved unless it is a fading piece
+        // different piece: flag as moved unless it is a fading piece, which is
+        // captured by the piece arriving on its square
         else {
           if (fading && elPieceName === pieceNameOf(fading)) {
             el.classList.add('fading');
             el.cgFading = true;
+            updatePieceText(el, fading, s.healthAndAbilityPointsText);
           } else {
             appendValue(movedPieces, elPieceName, el);
           }
         }
+      }
+      // a piece removed from a square nothing moves to (e.g. destroyed by
+      // splash damage) stays as it was until the animation ends
+      else if (fading && elPieceName === pieceNameOf(fading)) {
+        updatePieceText(el, fading, s.healthAndAbilityPointsText);
       }
       // no piece: flag as moved
       else {
