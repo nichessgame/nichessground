@@ -38,7 +38,6 @@ export function render(s: State): void {
 
   // walk over all board dom elements, apply animations and flag moved pieces
   el = boardEl.firstChild as cg.PieceNode | cg.SquareNode | undefined;
-  updateBoardFontSize(boardEl, bounds.width);
 
   while (el) {
     k = el.cgKey;
@@ -191,7 +190,6 @@ export function renderResized(s: State): void {
   const bounds = s.dom.bounds();
   const asWhite: boolean = whitePov(s),
     posToTranslate = posToTranslateFromBounds(bounds);
-  updateBoardFontSize(s.dom.elements.board, bounds.width);
   let el = s.dom.elements.board.firstChild as cg.PieceNode | cg.SquareNode | undefined;
   while (el) {
     if ((isPieceNode(el) && !el.cgAnimating) || isSquareNode(el)) {
@@ -209,6 +207,9 @@ export function updateBounds(s: State): void {
   const height = width * ratio;
   container.style.width = width + 'px';
   container.style.height = height + 'px';
+  // The board is already aligned to physical pixels. Keep the fractional
+  // font size so resizing and zooming don't introduce a second rounding step.
+  s.dom.elements.board.style.fontSize = pointLabelFontSize(width / 8) + 'px';
   s.dom.bounds.clear();
 
   s.addDimensionsCssVarsTo?.style.setProperty('---cg-width', width + 'px');
@@ -220,12 +221,15 @@ const isSquareNode = (el: cg.PieceNode | cg.SquareNode): el is cg.SquareNode => 
 
 const hpClass = 'cg-health-points';
 const apClass = 'cg-ability-points';
-const boardFontSizes = new WeakMap<HTMLElement, string>();
+
+/** Font size in the same units as the square, including SVG viewBox units. */
+export function pointLabelFontSize(squareSize: number): number {
+  return squareSize * 0.376;
+}
 
 interface PointsTextThemeStyle {
   color: string;
   abilityColor: string;
-  fontSize: string;
   fontWeight: string;
   textOutline: string;
   abilityTextOutline: string;
@@ -237,7 +241,6 @@ const pointsTextThemes: Record<cg.PointsTextTheme, PointsTextThemeStyle> = {
   'light-gold-1': {
     color: '#ffe66f',
     abilityColor: '#8fd8ff',
-    fontSize: '0.94em',
     fontWeight: '900',
     textOutline: pointsTextOutline('rgba(82, 54, 0, 0.66)', '0.026em'),
     abilityTextOutline: pointsTextOutline('rgba(0, 58, 96, 0.62)', '0.026em'),
@@ -247,7 +250,6 @@ const pointsTextThemes: Record<cg.PointsTextTheme, PointsTextThemeStyle> = {
   'light-gold-2': {
     color: '#ffe66f',
     abilityColor: '#8fd8ff',
-    fontSize: '0.94em',
     fontWeight: '900',
     textOutline: pointsTextOutline('rgba(70, 45, 0, 0.76)', '0.032em'),
     abilityTextOutline: pointsTextOutline('rgba(0, 48, 82, 0.72)', '0.032em'),
@@ -257,7 +259,6 @@ const pointsTextThemes: Record<cg.PointsTextTheme, PointsTextThemeStyle> = {
   'dark-gold-1': {
     color: '#f2c94c',
     abilityColor: '#65bff0',
-    fontSize: '0.94em',
     fontWeight: '900',
     textOutline: pointsTextOutline('rgba(82, 54, 0, 0.66)', '0.026em'),
     abilityTextOutline: pointsTextOutline('rgba(0, 58, 96, 0.62)', '0.026em'),
@@ -267,7 +268,6 @@ const pointsTextThemes: Record<cg.PointsTextTheme, PointsTextThemeStyle> = {
   'dark-gold-2': {
     color: '#f2c94c',
     abilityColor: '#65bff0',
-    fontSize: '0.94em',
     fontWeight: '900',
     textOutline: pointsTextOutline('rgba(70, 45, 0, 0.76)', '0.032em'),
     abilityTextOutline: pointsTextOutline('rgba(0, 48, 82, 0.72)', '0.032em'),
@@ -275,6 +275,12 @@ const pointsTextThemes: Record<cg.PointsTextTheme, PointsTextThemeStyle> = {
     abilityTextDepth: '0 0.052em 0.038em rgba(0, 38, 66, 0.68)',
   },
 };
+
+/** Use the board's point colors for annotations and legends outside the board. */
+export function pointLabelColors(theme: cg.PointsTextTheme = 'light-gold-2') {
+  const { color, abilityColor } = pointsTextThemes[theme];
+  return { health: color, ability: abilityColor };
+}
 
 function pointsTextOutline(color: string, size: string): string {
   return [
@@ -293,6 +299,7 @@ const basePointsTextStyle = `
   background: transparent;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-variant-numeric: tabular-nums;
+  text-rendering: geometricPrecision;
   line-height: 1;
   letter-spacing: 0;
   text-align: center;
@@ -322,16 +329,6 @@ interface PieceTextState {
   theme: cg.PointsTextTheme;
 }
 
-function updateBoardFontSize(boardEl: HTMLElement, boundsWidth: number): void {
-  const width = (Math.floor((boundsWidth * window.devicePixelRatio) / 8) * 8) / window.devicePixelRatio;
-  const fontSize = `${Math.floor(width / 20)}px`;
-
-  if (boardFontSizes.get(boardEl) !== fontSize) {
-    boardEl.style.fontSize = fontSize;
-    boardFontSizes.set(boardEl, fontSize);
-  }
-}
-
 function pieceTextStyle(config: cg.HealthAndAbilityPointsTextConfig, kind: PieceTextKind): string {
   const theme = pointsTextThemes[config.theme || 'light-gold-2'];
   const isAbility = kind === 'ability';
@@ -343,7 +340,6 @@ function pieceTextStyle(config: cg.HealthAndAbilityPointsTextConfig, kind: Piece
     ${basePointsTextStyle}
     ${isAbility ? 'right: 3%; bottom: 4%;' : 'left: 3%; top: 4%;'}
     color: ${isAbility ? theme.abilityColor : theme.color};
-    font-size: ${theme.fontSize};
     font-weight: ${theme.fontWeight};
     text-shadow: ${textShadow};
     -webkit-font-smoothing: antialiased;
